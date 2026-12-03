@@ -1,0 +1,54 @@
+name: E7 re-run the integrity check
+
+# Experiment E7 of the Record Keeper kit (a throwaway, removed after the measurement). When the signal workflow ends, find the open pull request of
+# its head commit through the API and re-run the latest run of the integrity workflow for that pull request. The file comes from the default branch.
+# Nothing of the pull request is checked out or run. The only values taken from the event are the id of the signal run, the head commit (checked to be
+# hexadecimal) and the payload list, which is only printed.
+on:
+  workflow_run:
+    workflows: ['E7 review signal']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Find the pull request and re-run its check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SIGNAL_RUN: ${{ github.event.workflow_run.id }}
+          SIGNAL_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          PAYLOAD_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -eu
+          WF="records-integri""ty.yml"
+          date -u +"%Y-%m-%dT%H:%M:%SZ rerun job started"
+          echo "signal run $SIGNAL_RUN ($SIGNAL_CONCLUSION), head $HEAD_SHA"
+          echo "pull_requests in the payload: $PAYLOAD_PRS"
+          case "$HEAD_SHA" in ""|*[!0-9a-f]*) echo "not a commit id"; exit 1 ;; esac
+          nums=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[] | select(.state=="open") | .number')
+          echo "open pull requests of the head commit: ${nums:-none}"
+          for n in $nums; do
+            head=$(gh api "repos/$REPO/pulls/$n" --jq .head.sha)
+            echo "pull request $n has head $head"
+            gh api "repos/$REPO/actions/workflows/$WF/runs?event=pull_request_target&per_page=50" > runs.json
+            echo "latest runs of the integrity workflow (id, status, conclusion, attempt, head, pull requests in the run):"
+            jq -r '[.workflow_runs[] | {id, status, conclusion, run_attempt, head_sha: .head_sha[0:9], prs: [.pull_requests[].number]}] | .[0:5][] | [.id, .status, .conclusion, .run_attempt, .head_sha, (.prs|tostring)] | @tsv' runs.json
+            run=$(jq -r --arg h "$head" --argjson n "$n" '[.workflow_runs[] | select(.head_sha == $h or ([.pull_requests[].number] | index($n)))] | sort_by(.created_at) | reverse | .[0] | "\(.id) \(.status)"' runs.json)
+            echo "chosen: $run"
+            id=${run% *}
+            state=${run#* }
+            case "$id" in ""|null|*[!0-9]*) echo "no run found for pull request $n"; continue ;; esac
+            if [ "$state" != "completed" ]; then echo "run $id is $state: not re-run"; continue; fi
+            date -u +"%Y-%m-%dT%H:%M:%SZ asking for a re-run of run $id"
+            gh api -X POST "repos/$REPO/actions/runs/$id/rerun" --silent && echo "re-run of $id accepted"
+          done
