@@ -5,7 +5,6 @@
 # folder: docs/decisions        # where the records live
 # shared-folder: shared         # the subfolder of the records folder for records that bind several repositories
 # extra-keys: []                # front matter keys beyond the standard ones, for example [repos]
-owners: [vscheuber/28791378, volker-bornagainpatriots/348527658]    # the accounts that approve acts, as login/id, for example [alice/1001, bob/1002]
-approvals: 2                    # how many owners must approve an act; 1 is the single-owner mode
+owners: [vscheuber/28791378]    # the accounts that approve acts, as login/id, for example [alice/1001, bob/1002]
+approvals: 1                    # how many owners must approve an act; 1 is the single-owner mode
 # witnesses: []                 # accounts that are told of every announced act but cannot approve, as login/id
-revert: pull-request            # slice 5 trial: the revert writer opens a pull request for each violation that the plan says can be reverted
